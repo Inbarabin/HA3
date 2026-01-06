@@ -1,0 +1,241 @@
+"""
+Grand Challenge Project
+======================
+1. Predicting High-Value Engineering Turnover at NVIDIA
+2. Optimizing Job Placement for New AI-Driven Divisions
+"""
+
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.preprocessing import LabelEncoder
+from sklearn.model_selection import train_test_split
+from matplotlib.patches import Patch
+
+# ==================================================
+# LOAD DATA
+# ==================================================
+ibm_df = pd.read_csv("WA_Fn-UseC_-HR-Employee-Attrition.csv")
+so_df = pd.read_csv("survey_results_public.csv")
+
+# ==================================================
+# GRAND CHALLENGE 1: Predicting High-Value Engineering Turnover at NVIDIA
+# ==================================================
+
+# Graph 1: Feature Importance
+df = ibm_df.copy()
+df["Attrition"] = df["Attrition"].map({"Yes": 1, "No": 0})
+
+categorical_cols = df.select_dtypes(include=["object"]).columns
+for col in categorical_cols:
+    if col != "Attrition":
+        df[col] = LabelEncoder().fit_transform(df[col])
+
+X = df.drop("Attrition", axis=1)
+y = df["Attrition"]
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.25, random_state=42
+)
+
+rf = RandomForestClassifier(random_state=42)
+rf.fit(X_train, y_train)
+
+importances = pd.Series(rf.feature_importances_, index=X.columns)
+top_features = importances.sort_values(ascending=False).head(10)
+
+plt.figure(figsize=(10, 5))
+top_features.plot(kind="bar")
+plt.title("Feature Importance for Predicting Employee Attrition")
+plt.ylabel("Importance Score")
+plt.tight_layout()
+plt.show()
+
+# Graph 2: Attrition by Department
+dept_turnover = (
+    ibm_df
+    .groupby("Department")["Attrition"]
+    .apply(lambda x: (x == "Yes").mean())
+)
+
+plt.figure(figsize=(8, 5))
+dept_turnover.plot(kind="bar")
+plt.title("Employee Attrition Probability by Department")
+plt.ylabel("Attrition Probability")
+plt.tight_layout()
+plt.show()
+
+# Graph 3: Tenure by Job Satisfaction
+sns.boxplot(
+    x="JobSatisfaction",
+    y="YearsAtCompany",
+    data=ibm_df
+)
+plt.title("Tenure Distribution by Job Satisfaction Level")
+
+# ==================================================
+# GRAND CHALLENGE 2: Optimizing Job Placement for New AI-Driven Divisions
+# ==================================================
+
+# Graph 4: AI Learning Motivation by Developer Role
+
+def map_ai_learning(x):
+    if pd.isna(x) or x == "NA":
+        return "NA"
+    if x.startswith("Yes"):
+        return "Yes"
+    if x.startswith("No"):
+        return "No"
+    return "NA"
+
+so_df["LearnCodeAI_grouped"] = so_df["LearnCodeAI"].apply(map_ai_learning)
+
+df_ai = so_df[
+    so_df["DevType"].notna() &
+    so_df["LearnCodeAI_grouped"].isin(["Yes", "No", "NA"])
+].copy()
+
+df_ai["DevType"] = df_ai["DevType"].str.split(";")
+df_ai = df_ai.explode("DevType")
+
+top_roles = df_ai["DevType"].value_counts().head(5).index
+df_ai = df_ai[df_ai["DevType"].isin(top_roles)]
+
+counts = (
+    df_ai
+    .groupby(["DevType", "LearnCodeAI_grouped"])
+    .size()
+    .unstack(fill_value=0)
+)
+
+proportions = counts.div(counts.sum(axis=1), axis=0)
+
+colors = {
+    "Yes": "#2ca02c",   # green
+    "No": "#d62728",    # red
+    "NA": "#7f7f7f"     # gray
+}
+
+order = ["Yes", "No", "NA"]
+
+plt.figure(figsize=(10, 5))
+
+bottom = np.zeros(len(proportions))
+
+for col in order:
+    if col in proportions.columns:
+        plt.bar(
+            proportions.index,
+            proportions[col].values,
+            bottom=bottom,
+            color=colors[col]
+        )
+        bottom += proportions[col].values
+
+plt.xlabel("Developer Role")
+plt.ylabel("Proportion of Developers")
+plt.xticks(rotation=30, ha="right")
+
+legend_elements = [
+    Patch(facecolor=colors["Yes"], label="Yes"),
+    Patch(facecolor=colors["No"], label="No"),
+    Patch(facecolor=colors["NA"], label="NA"),
+]
+
+plt.legend(
+    handles=legend_elements,
+    title="AI Learning Motivation by Role",
+    ncol=3,
+    frameon=False,
+    loc="lower center",
+    bbox_to_anchor=(0.5, 1.12)
+)
+
+plt.tight_layout()
+plt.show()
+
+# Graph 5: Skills vs Experience Distribution
+
+selected_roles = [
+    "AI/ML engineer",
+    "Data engineer",
+    "Developer, AI apps or physical AI",
+    "Developer, back-end",
+    "Data scientist"
+]
+
+df_ridge = so_df[
+    so_df["DevType"].notna() &
+    so_df["LanguageWantToWorkWith"].notna() &
+    so_df["WorkExp"].notna()
+    ].copy()
+
+df_ridge["DevType"] = df_ridge["DevType"].str.split(";")
+df_ridge = df_ridge.explode("DevType")
+df_ridge = df_ridge[df_ridge["DevType"].isin(selected_roles)]
+
+df_ridge["LanguageWantToWorkWith"] = (
+    df_ridge["LanguageWantToWorkWith"].str.split(";")
+)
+df_ridge = df_ridge.explode("LanguageWantToWorkWith")
+
+top_languages = (
+    df_ridge["LanguageWantToWorkWith"]
+    .value_counts()
+    .head(3)
+    .index
+)
+
+df_ridge = df_ridge[
+    df_ridge["LanguageWantToWorkWith"].isin(top_languages)
+]
+
+fig, ax = plt.subplots(figsize=(12, 8))
+
+y_positions = np.arange(len(selected_roles))
+
+colors = plt.cm.tab10.colors
+
+for i, role in enumerate(selected_roles):
+    role_df = df_ridge[df_ridge["DevType"] == role]
+
+    for j, lang in enumerate(top_languages):
+        data = role_df[
+            role_df["LanguageWantToWorkWith"] == lang
+            ]["WorkExp"]
+
+        data = data[(data >= 0) & (data <= 30)]
+        if len(data) >= 20:
+            density = data.plot.kde(label="_nolegend_", bw_method=0.5).get_lines()[-1]
+            x, y = density.get_data()
+            y = y / y.max() * 0.8
+
+            ax.fill_between(
+                x,
+                y_positions[i],
+                y + y_positions[i],
+                alpha=0.4,
+                color=colors[j],
+                label=lang if i == 0 else ""
+            )
+
+ax.set_yticks(y_positions)
+ax.set_yticklabels(selected_roles)
+ax.set_xlabel("Years of Work Experience")
+ax.set_title("Experience Distribution by Developer Role and Desired Skills")
+
+ax.legend(
+    title="Desired Language",
+    bbox_to_anchor=(1.02, 1),
+    loc="upper left"
+)
+ax.set_xlim(left=0)
+
+ax.set_xlim(0, 30)
+ax.set_xticks(np.arange(0, 32, 2))
+
+plt.tight_layout()
+plt.show()
